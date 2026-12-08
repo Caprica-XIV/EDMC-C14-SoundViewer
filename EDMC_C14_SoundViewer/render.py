@@ -1,0 +1,123 @@
+"""Calculs d'affichage purs (sans Tk) : palettes, colonnes d'image, gain automatique.
+
+Une « colonne » est une liste de couleurs '#rrggbb' de haut en bas, destinée à
+``tk.PhotoImage.put``.
+"""
+from __future__ import annotations
+
+BG = "#000000"
+WAVE_FG = "#ff9a1f"     # orange Elite
+WAVE_MID = "#3a2a10"    # ligne du zéro
+
+
+def make_palette(stops: list[tuple[int, int, int]]) -> list[str]:
+    """Palette de 256 couleurs interpolées linéairement entre les ``stops``."""
+    out = []
+    n = len(stops) - 1
+    for v in range(256):
+        pos = v / 255 * n
+        i = min(int(pos), n - 1)
+        t = pos - i
+        a, b = stops[i], stops[i + 1]
+        out.append("#%02x%02x%02x" % tuple(round(a[c] + (b[c] - a[c]) * t) for c in range(3)))
+    return out
+
+
+# Même palette que les PNG du serveur : noir -> violet -> orange -> jaune pâle.
+SPECTRUM_PALETTE = make_palette([(0, 0, 0), (40, 10, 90), (150, 30, 110), (235, 100, 40), (255, 230, 150)])
+
+
+def pool_max(rows: list[bytes]) -> list[int]:
+    """Maximum bande par bande de plusieurs trames (garde les pics brefs visibles)."""
+    if len(rows) == 1:
+        return list(rows[0])
+    return [max(v) for v in zip(*rows)]
+
+
+class FramePooler:
+    """Regroupe les trames du spectrogramme par paquets de ``k`` (une colonne d'écran par paquet)."""
+
+    def __init__(self, k: int = 1) -> None:
+        self.k = max(1, int(k))
+        self._pending: list[bytes] = []
+
+    def reset(self, k: int | None = None) -> None:
+        if k is not None:
+            self.k = max(1, int(k))
+        self._pending = []
+
+    def push(self, rows: list[bytes]) -> list[list[int]]:
+        self._pending.extend(rows)
+        out = []
+        while len(self._pending) >= self.k:
+            out.append(pool_max(self._pending[:self.k]))
+            del self._pending[:self.k]
+        return out
+
+
+def frames_per_column(frame_rate: float, span_seconds: float, width: int) -> int:
+    """Nombre de trames à regrouper pour que ``width`` colonnes couvrent ``span_seconds``."""
+    return max(1, round(frame_rate * span_seconds / max(1, width)))
+
+
+def split_frames(data: bytes, count: int, bins: int) -> list[bytes]:
+    return [data[i * bins:(i + 1) * bins] for i in range(count)]
+
+
+def spectrum_column(levels: list[int], palette: list[str] = SPECTRUM_PALETTE) -> list[str]:
+    """Niveaux 0-255 (graves en premier) -> colonne (aigus en haut)."""
+    return [palette[v] for v in reversed(levels)]
+
+
+def envelope_column(vmin: float, vmax: float, height: int, gain: float,
+                    fg: str = WAVE_FG, bg: str = BG, mid: str = WAVE_MID) -> list[str]:
+    """Colonne d'onde : segment vertical entre min et max (amplitudes -1..1 multipliées par ``gain``)."""
+    h1 = height - 1
+    y_top = round((1 - max(-1.0, min(1.0, vmax * gain))) * h1 / 2)
+    y_bot = round((1 - max(-1.0, min(1.0, vmin * gain))) * h1 / 2)
+    y_mid = h1 // 2
+    col = [bg] * height
+    col[y_mid] = mid
+    for y in range(min(y_top, y_bot), max(y_top, y_bot) + 1):
+        col[y] = fg
+    return col
+
+
+def put_data(columns: list[list[str]]) -> str:
+    """Colonnes -> chaîne de données pour ``PhotoImage.put`` (une accolade par ligne de pixels)."""
+    return " ".join("{" + " ".join(row) + "}" for row in zip(*columns))
+
+
+class AutoGain:
+    """Gain automatique : amène la crête récente vers ``target`` (décroissance lente, attaque immédiate)."""
+
+    def __init__(self, target: float = 0.9, decay: float = 0.97, floor: float = 1e-3, max_gain: float = 1000.0) -> None:
+        self.target, self.decay, self.floor, self.max_gain = target, decay, floor, max_gain
+        self.peak = floor
+
+    def reset(self) -> None:
+        self.peak = self.floor
+
+    def update(self, peak: float) -> float:
+        self.peak = max(abs(peak), self.peak * self.decay, self.floor)
+        return min(self.target / self.peak, self.max_gain)
+
+
+def wave_polygon(mins: list[float], maxs: list[float], width: int, height: int, gain: float) -> list[float]:
+    """Contour d'enveloppe (aller par les max, retour par les min) pour ``Canvas.create_polygon``."""
+    n = len(maxs)
+    if n == 0:
+        return []
+    h1 = height - 1
+    step = (width - 1) / max(1, n - 1)
+
+    def y(v: float) -> float:
+        return (1 - max(-1.0, min(1.0, v * gain))) * h1 / 2
+
+    top = [c for i, v in enumerate(maxs) for c in (i * step, y(v))]
+    bottom = [c for i in range(n - 1, -1, -1) for c in (i * step, y(mins[i]) + 1)]
+    return top + bottom
+
+
+def format_freq(hz: float) -> str:
+    return f"{hz / 1000:.1f} kHz" if hz >= 1000 else f"{hz:.0f} Hz"

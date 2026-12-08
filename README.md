@@ -1,48 +1,70 @@
 # EDMC-C14-SoundViewer
-EDMC plugin to display sound wave and spectrogram into EDMC window.
 
-![c14-soundviewer-cohort](https://user-images.githubusercontent.com/114026279/205447386-fa2b782d-5aae-44a3-897f-1fdfcb4c36bd.png)
+[EDMC](https://github.com/EDCD/EDMarketConnector) plugin showing your computer's sound in real time inside the
+EDMC window: spectrogram, scrolling waveform and oscilloscope. Handy to inspect odd in-game sounds
+(Thargoid probes and the like) without firing up Audacity.
+
 ![c14-soundviewer-spectro](https://user-images.githubusercontent.com/114026279/205447387-2ca2c480-deb7-4aa9-9b77-2008b82b79b6.png)
-![c14-soundviewer-wave](https://user-images.githubusercontent.com/114026279/205447388-533ab108-2bc4-4669-bd72-5b3fcf4911e5.png)
 
+## What's new in 2.0
 
-Requirements and functionnalities
----
-This plugin works with a server executable (included) compiled for Windows 64bits only.
-For linux releases, you will need to compile a linux version of the [webservice](https://github.com/Caprica-XIV/C14-webservice).
+- **Captures your speakers directly**: no "Stereo Mix" or virtual audio cable needed anymore
+  (WASAPI loopback on Windows, PulseAudio/PipeWire monitor on Linux).
+- **Linear-frequency spectrogram** in dBFS: shapes hidden in a sound keep their proportions.
+- Continuous capture, no gaps; smooth scrolling; much lighter on EDMC.
+- **Save button**: writes the last seconds as WAV + full-resolution spectrogram PNG.
+  Nothing is ever written to disk unless you press it.
+- Settings tab in EDMC preferences (frequency range, contrast, size, time span, save folder…).
 
-The software records EVERY sound emited from the device of your choosing and display the according wave form into the frame of EDMC. If you want to check this new thargoid probe sound you just acquire, you might want to stop any music, speech and other sounds that will change your reading.
+## Installation
 
-To record sound, you need a compatible soundcard. Most commonly your computer shall have a Realtek mixer input/ouput that needs to be enable in order to record (input) the sound from your speaker (output). Windows manage sound device through different APIs, usually the best way to acquire sound output from speaker is throught the WASAPI sound driver.
+1. Download the latest release zip for your system.
+2. Extract it into the EDMC plugins folder (*File → Settings → Plugins → Open*). You should get
+   `plugins/EDMC_C14_SoundViewer/` containing `load.py` and `bin/C14-webservice(.exe)`.
+3. Restart EDMC.
 
-In some cases, your computer is not able to manage a sound card with output-to-input redirection. The best way to achieve this then is by using a virtual sound card to redirect signal. I recommand to check [vb-audio virtual cable](https://vb-audio.com/Cable/) app, you will need to assign this virtual card as default thou in order to record speaker output into EDMC.
+## Usage
 
-Installation
----
-Download from [latest release](https://github.com/Caprica-XIV/EDMC-C14-SoundViewer/releases/tag/1.0.0).
-Extract zip files into the EDMC plugin folder.
+Press **▶**: the plugin starts the capture server in the background and listens to your default
+speakers. Pick another output or an input (microphone) in the list if needed. Switch views with
+**Spectrum / Wave / Scope**, press **Save** to keep the last seconds (default 10 s, saved in
+`Documents/C14-SoundViewer`). For a clean reading, mute music and voice chat.
 
-Usage
----
-Launch EDMC, press the "Start server" button when you wish to start recording, select a device in the list (mix of sound card input with API) and press the " > " button to launch the acquisition.
-Press one of the three button below the view canvas to change the visualisation mode. Spectrogram needs extra seconds to be computed than others.
+### Linux
 
-Troubleshoot
----
-Try different sound card and API configurations. Wait 5 to 10 seconds after lauching a stream for signal acquisition, it is needed for caching data and responsiveness (is that a real word?).
-Changing mode might refresh the stream when it crashed.
-If server is defenitly down, restart EDMC.
+- **EDMC running natively** (from source): use the Linux release; the plugin starts `bin/C14-webservice`.
+- **EDMC running inside the game's Proton/Wine prefix**: start the Linux `C14-webservice` natively
+  yourself (it listens on `127.0.0.1:5005`); the plugin connects to it.
 
-The server uses port 5005, check that this is free of usage.
+## Troubleshooting
 
-Disclaimer
---------
+- Status line starting with ⚠: the message tells what went wrong; server logs are in
+  `%TEMP%\C14-webservice.log` (Windows) or `/tmp/C14-webservice.log` (Linux).
+- The server uses port 5005 (changeable in settings) and stops by itself 30 s after EDMC stops polling it.
+
+## How it works
+
+The plugin (pure Python, only uses what EDMC ships) talks over HTTP on localhost to
+[C14-webservice](https://github.com/Caprica-XIV/C14-webservice), a separate program doing the audio
+capture and FFT with numpy. Keeping it separate keeps EDMC responsive and safe from audio driver crashes.
+
+## Development
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements-dev.txt
+.venv\Scripts\python -m pytest -q          # worker tests use ../C14-webservice if present
+.\tools\install-dev.ps1                    # copy plugin + built server into EDMC plugins folder
+```
+
+## Disclaimer
+
 This software is provided as is, you might use it at your own risk.
-By using this software you acknowledge that the writer shall not be responsible for any damages or consequences resulting of the uses of the software.
+By using this software you acknowledge that the writer shall not be responsible for any damages
+or consequences resulting of the uses of the software.
 
-I'm learning Python and Git/Github with this, so bear with me!
 You can contact me here or through [twitter](https://twitter.com/CmdrXiv) ;)
 
-License
--------
-This software is under the [MIT license](https://github.com/Caprica-XIV/EDMC-C14-SoundViewer/blob/main/LICENSE).
+## License
+
+This software is under the [MIT license](LICENSE).

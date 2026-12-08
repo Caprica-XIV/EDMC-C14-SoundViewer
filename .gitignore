@@ -127,3 +127,7 @@ dmypy.json
 
 # Pyre type checker
 .pyre/
+
+# Serveur compilé copié pour les tests/releases (publié dans les Releases GitHub, pas dans git)
+EDMC_C14_SoundViewer/bin/
+*.exe

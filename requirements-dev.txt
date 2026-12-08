@@ -1,0 +1,5 @@
+# Le plugin lui-même n'a aucune dépendance : il utilise ce qu'EDMC embarque (tkinter, requests).
+# Ceci sert uniquement aux tests (les tests du worker utilisent le dépôt voisin C14-webservice).
+requests
+numpy
+pytest

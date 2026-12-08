@@ -64,7 +64,7 @@ This software is provided as is, you might use it at your own risk.
 By using this software you acknowledge that the writer shall not be responsible for any damages
 or consequences resulting of the uses of the software.
 
-You can contact me here or through [twitter](https://twitter.com/CmdrXiv) ;)
+You can contact me here, on [Bluesky](https://bsky.app/profile/cmdxiv.bsky.social) or through [twitter](https://twitter.com/CmdrXiv) ;)
 
 ## License
 

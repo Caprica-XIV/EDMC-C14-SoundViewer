@@ -4,7 +4,7 @@
 EDMC window: spectrogram, scrolling waveform and oscilloscope. Handy to inspect odd in-game sounds
 (Thargoid probes and the like) without firing up Audacity.
 
-![c14-soundviewer-spectro](https://user-images.githubusercontent.com/114026279/205447387-2ca2c480-deb7-4aa9-9b77-2008b82b79b6.png)
+![C14 SoundViewer in EDMC](EDMC-C14-soundviewer.png)
 
 ## What's new in 2.0
 

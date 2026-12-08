@@ -18,6 +18,10 @@ from .worker import Worker
 logger = logging.getLogger(__name__)
 
 TICK_MS = 40
+RESIZE_MS = 250          # au plus 4 redessins par seconde pendant un redimensionnement
+MIN_WIDTH = 120          # largeur demandée : la vue s'étire ensuite à la largeur de la fenêtre EDMC
+MIN_HEIGHT, MAX_HEIGHT = 40, 600
+GRIP_BG = "#3a3a3a"
 DEFAULT_DEVICE_LABEL = "Default output (loopback)"
 MODES = [("spectrum", "Spectrum"), ("scroll", "Wave"), ("scope", "Scope")]
 LABEL_FG = "#9a9a9a"
@@ -84,6 +88,10 @@ class Panel:
         self._gain = render.AutoGain()
         self._pooler = render.FramePooler()
         self._frame_rate = 0.0
+        self._gen = 0                       # génération des réglages envoyés au worker
+        self._resize_job = None
+        self._pending_size: tuple[int, int] | None = None
+        self._drag: tuple[int, int] | None = None
 
         self.frame = f = tk.Frame(parent)
         f.columnconfigure(0, weight=1)
@@ -101,11 +109,18 @@ class Panel:
         self.bt_run = tk.Button(f, text="▶", width=3, command=self.toggle)
         self.bt_run.grid(row=1, column=1, sticky="e")
 
+        # La vue suit la largeur de la fenêtre EDMC ; la poignée dessous règle sa hauteur.
         self.canvas = tk.Canvas(f, highlightthickness=0, bd=0)
-        self.canvas.grid(row=2, column=0, columnspan=2, sticky="w", pady=2)
+        self.canvas.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(2, 0))
+        self.canvas.bind("<Configure>", self._on_configure)
+        self.grip = tk.Frame(f, height=5, cursor="sb_v_double_arrow", bg=GRIP_BG)
+        self.grip.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(0, 2))
+        self.grip.bind("<ButtonPress-1>", self._grip_press)
+        self.grip.bind("<B1-Motion>", self._grip_drag)
+        self.grip.bind("<ButtonRelease-1>", lambda e: setattr(self, "_drag", None))
 
         bar = tk.Frame(f)
-        bar.grid(row=3, column=0, columnspan=2, sticky="ew")
+        bar.grid(row=4, column=0, columnspan=2, sticky="ew")
         self.mode_buttons: dict[str, tk.Button] = {}
         for i, (mode, label) in enumerate(MODES):
             b = tk.Button(bar, text=label, command=lambda m=mode: self.set_mode(m), padx=4)
@@ -128,7 +143,7 @@ class Panel:
     def _build_display(self) -> None:
         s = self.settings
         self.canvas.delete("all")
-        self.canvas.configure(width=s.width, height=s.height, bg=render.BG)
+        self.canvas.configure(width=MIN_WIDTH, height=s.height, bg=render.BG)
         self.image = ScrollingImage(self.canvas, s.width, s.height)
         self.scope = self.canvas.create_polygon(0, 0, 0, 0, fill=render.WAVE_FG, outline=render.WAVE_FG)
         self.scope_mid = self.canvas.create_line(0, s.height // 2, s.width, s.height // 2, fill=render.WAVE_MID)
@@ -161,6 +176,43 @@ class Panel:
         for mode, b in self.mode_buttons.items():
             b.configure(relief=tk.SUNKEN if mode == self.settings.mode else tk.RAISED)
         self.canvas.configure(bg=render.BG)
+        self.grip.configure(bg=GRIP_BG)
+
+    # --- Redimensionnement -----------------------------------------------------
+    def _on_configure(self, event) -> None:
+        """Taille réelle du canvas changée (fenêtre EDMC ou poignée) : redessin limité à 4/s."""
+        self._pending_size = (event.width, event.height)
+        if self._resize_job is None:
+            self._resize_job = self.frame.after(RESIZE_MS, self._apply_resize)
+
+    def _apply_resize(self) -> None:
+        self._resize_job = None
+        if self._pending_size is None or self._shutting_down():
+            return
+        w, h = max(MIN_WIDTH, self._pending_size[0]), max(MIN_HEIGHT, self._pending_size[1])
+        s = self.settings
+        if (w, h) == (s.width, s.height):
+            return
+        s.width, s.height = w, h
+        self._build_display()
+        self._update_pooling()
+        self._send_config(backfill=True)   # redessine les dernières secondes à la nouvelle taille
+        self._save_settings(s)
+
+    def _grip_press(self, event) -> None:
+        self._drag = (event.y_root, self.settings.height)
+
+    def _grip_drag(self, event) -> None:
+        if self._drag is None:
+            return
+        y0, h0 = self._drag
+        h = min(MAX_HEIGHT, max(MIN_HEIGHT, h0 + event.y_root - y0))
+        self.canvas.configure(height=h)    # déclenche <Configure> -> _apply_resize
+
+    def _send_config(self, backfill: bool = False) -> None:
+        """Envoie les réglages au worker ; les données calculées avec les anciens seront ignorées."""
+        self._gen += 1
+        self.worker.send("config", settings=copy.copy(self.settings), gen=self._gen, backfill=backfill)
 
     # --- Actions utilisateur -------------------------------------------------
     def _load_devices(self) -> None:
@@ -171,7 +223,7 @@ class Panel:
     def _on_device(self, _event=None) -> None:
         self.settings.device = self._devices.get(self.combo.get(), "")
         self._save_settings(self.settings)
-        self.worker.send("config", settings=copy.copy(self.settings))
+        self._send_config()
         if self.capturing:
             self.worker.send("start")
 
@@ -180,7 +232,7 @@ class Panel:
             self.worker.send("stop")
         else:
             self.set_status("Starting…")
-            self.worker.send("config", settings=copy.copy(self.settings))
+            self._send_config()
             self.worker.send("start")
 
     def set_mode(self, mode: str) -> None:
@@ -189,7 +241,7 @@ class Panel:
         self.settings.mode = mode
         self._save_settings(self.settings)
         self._apply_mode()
-        self.worker.send("config", settings=copy.copy(self.settings))
+        self._send_config(backfill=True)   # la nouvelle vue affiche tout de suite les dernières secondes
 
     def save(self) -> None:
         self.set_status("Saving…")
@@ -209,13 +261,14 @@ class Panel:
     def apply_settings(self, settings: Settings) -> None:
         """Nouveaux réglages (fenêtre des préférences)."""
         old = self.settings
+        settings.width = old.width          # la largeur suit la fenêtre, elle n'est pas un réglage
         self.settings = settings
-        if (old.width, old.height) != (settings.width, settings.height):
+        if old.height != settings.height:
             self._build_display()
         else:
             self._apply_mode()
         self._update_pooling()
-        self.worker.send("config", settings=copy.copy(settings))
+        self._send_config(backfill=True)    # nouvelle plage de fréquences/contraste appliquée au passé aussi
 
     def stop(self) -> None:
         """Fermeture d'EDMC : arrête le thread (et le serveur s'il a été lancé par nous)."""
@@ -244,16 +297,13 @@ class Panel:
         if self._frame_rate:
             self._pooler.reset(render.frames_per_column(self._frame_rate, self.settings.span, self.settings.width))
 
-    # Données de chaque mode : celles reçues après un changement de mode sont ignorées.
-    _MODE_OF = {"spectrum": "spectrum", "envelope": "scroll", "wave": "scope"}
+    _DATA = ("spectrum", "envelope", "wave")
 
     def _handle(self, kind: str, d: dict) -> None:
         s = self.settings
-        if kind in self._MODE_OF and self._MODE_OF[kind] != s.mode:
-            return
+        if kind in self._DATA and d.get("gen") != self._gen:
+            return   # calculé avec d'anciens réglages (taille, mode, fréquences) : ignoré
         if kind == "spectrum":
-            if d["bins"] != s.height:
-                return   # trames demandées avant un changement de taille
             if d["frame_rate"] != self._frame_rate:
                 self._frame_rate = d["frame_rate"]
                 self._update_pooling()
@@ -321,8 +371,7 @@ class PrefsForm:
         ("port", "Server port"),
         ("server_path", "Server path (empty = bundled)"),
         ("Display", None),
-        ("width", "Width (px)"),
-        ("height", "Height (px)"),
+        ("height", "Height (px) — or drag the bar under the view"),
         ("span", "Scrolling time span (s)"),
         ("fmin", "Min frequency (Hz)"),
         ("fmax", "Max frequency (Hz)"),

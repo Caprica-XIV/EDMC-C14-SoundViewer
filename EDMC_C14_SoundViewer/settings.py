@@ -26,7 +26,7 @@ class Settings:
     def clamp(self) -> "Settings":
         """Ramène les valeurs saisies à des bornes raisonnables."""
         self.port = min(max(int(self.port), 1024), 65535)
-        self.width = min(max(int(self.width), 100), 1200)
+        self.width = min(max(int(self.width), 100), 8000)   # suit la fenêtre EDMC (pas un réglage utilisateur)
         self.height = min(max(int(self.height), 40), 600)
         self.span = min(max(float(self.span), 0.5), 30.0)
         self.fmin = max(float(self.fmin), 0.0)

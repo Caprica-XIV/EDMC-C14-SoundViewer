@@ -127,6 +127,27 @@ def test_scroll_and_scope_modes(server):
     w.send("quit"); w.join(2)
 
 
+def test_backfill_resends_recent_history_with_new_generation(server):
+    """Redimensionnement : le worker redemande les dernières secondes, marquées de la nouvelle génération."""
+    cap, port = server
+    w = make_worker(port, height=64, span=2.0)
+    w.send("start")
+    wait_for(w, "started")
+    cap.push(3.0)
+    total = 0
+    deadline = time.monotonic() + 3
+    while total < 250 and time.monotonic() < deadline:   # tout le flux est lu (3 s ≈ 277 trames)
+        d, _ = wait_for(w, "spectrum")
+        total += d["count"]
+    w.send("config", settings=Settings(port=port, height=32, span=2.0), gen=7, backfill=True)
+    d, _ = wait_for(w, "spectrum")
+    while d.get("gen") != 7:
+        d, _ = wait_for(w, "spectrum")
+    assert d["bins"] == 32
+    assert d["count"] == pytest.approx(2.0 * d["frame_rate"], abs=3)   # les 2 dernières secondes
+    w.send("quit"); w.join(2)
+
+
 def test_unknown_saved_device_falls_back_to_default(server):
     cap, port = server
     w = make_worker(port, device="Casque débranché")

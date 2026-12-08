@@ -45,6 +45,9 @@ class Worker(threading.Thread):
         self.capturing = False
         self.stream_id = None
         self.rate = 48000
+        self.frame_rate = 93.75
+        self.gen = 0                 # génération des réglages : l'interface ignore les données périmées
+        self._pos = 0                # dernière position connue du flux, en échantillons
         self._spec_since = None
         self._env_since = None
         self._recovering = False
@@ -158,7 +161,15 @@ class Worker(threading.Thread):
             self._stop_capture()
         elif cmd == "config":
             self.settings = copy.copy(kw["settings"])
-            self._spec_since = self._env_since = None
+            self.gen = kw.get("gen", self.gen)
+            if kw.get("backfill") and self.capturing and self._pos > 0:
+                # Redimensionnement / changement de mode : on redemande les dernières secondes
+                # (le serveur les garde en mémoire) pour redessiner la vue sans la vider.
+                span = self.settings.span
+                self._spec_since = max(0, int(self._pos * self.frame_rate / self.rate - span * self.frame_rate))
+                self._env_since = max(0, int(self._pos - span * self.rate))
+            else:
+                self._spec_since = self._env_since = None
         elif cmd == "save":
             body = {"seconds": self.settings.save_seconds, "fmax": self.settings.fmax,
                     "db_min": self.settings.db_min, "db_max": self.settings.db_max}
@@ -183,6 +194,8 @@ class Worker(threading.Thread):
         self.capturing = True
         self.stream_id = st["stream_id"]
         self.rate = st.get("rate", self.rate)
+        self.frame_rate = st.get("frame_rate", self.frame_rate)
+        self._pos = 0
         self._spec_since = self._env_since = 0   # nouveau flux : tout depuis son début
         self._post("started", status=st)
 
@@ -212,6 +225,7 @@ class Worker(threading.Thread):
         if data.get("stream_id") != self.stream_id:
             self.stream_id = data.get("stream_id")
             self._spec_since = self._env_since = 0
+            self._pos = 0
             self._post("reset")
             return True
         return False
@@ -220,16 +234,18 @@ class Worker(threading.Thread):
         s = self.settings
         if s.mode == "spectrum":
             params = {"bins": s.height, "fmin": s.fmin, "fmax": s.fmax, "db_min": s.db_min,
-                      "db_max": s.db_max, "limit": 500}
+                      "db_max": s.db_max, "limit": 3000}
             if self._spec_since is not None:
                 params["since"] = self._spec_since
             d = self._request("GET", "/spectrum", params=params)
             if self._check_stream(d):
                 return
             self._spec_since = d["next"]
+            self.frame_rate = d["frame_rate"]
+            self._pos = max(self._pos, int(d["next"] * self.rate / self.frame_rate))
             if d["count"]:
-                self._post("spectrum", data=base64.b64decode(d["data"]), count=d["count"], bins=d["bins"],
-                           frame_rate=d["frame_rate"], skipped=d["skipped"])
+                self._post("spectrum", gen=self.gen, data=base64.b64decode(d["data"]), count=d["count"],
+                           bins=d["bins"], frame_rate=d["frame_rate"], skipped=d["skipped"])
         elif s.mode == "scroll":
             bucket = max(1, round(self.rate * s.span / s.width))
             params = {"bucket": bucket}
@@ -239,12 +255,14 @@ class Worker(threading.Thread):
             if self._check_stream(d):
                 return
             self._env_since = d["next"]
+            self._pos = max(self._pos, d["next"])
             if d["max"]:
-                self._post("envelope", min=d["min"], max=d["max"])
+                self._post("envelope", gen=self.gen, min=d["min"], max=d["max"])
         else:
             d = self._request("GET", "/wave", params={"ms": s.scope_ms, "points": s.width})
             if not self._check_stream(d):
-                self._post("wave", min=d["min"], max=d["max"])
+                self._pos = max(self._pos, d["end"])
+                self._post("wave", gen=self.gen, min=d["min"], max=d["max"])
 
     def _poll_status(self) -> None:
         st = self._request("GET", "/status", timeout=1)

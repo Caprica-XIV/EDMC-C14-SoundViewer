@@ -131,5 +131,16 @@ def wave_polygon(mins: list[float], maxs: list[float], width: int, height: int, 
     return top + bottom
 
 
+LOG_FMIN = 50.0   # même borne basse que le serveur (c14service.analysis.LOG_FMIN)
+
+
+def freq_axis(scale: str, fmin: float, fmax: float) -> tuple[float, float, float]:
+    """Fréquences (bas, milieu, haut) de l'image : en log, le milieu est la moyenne géométrique."""
+    if scale == "log":
+        lo = max(fmin, LOG_FMIN)
+        return lo, (lo * fmax) ** 0.5, fmax
+    return fmin, (fmin + fmax) / 2, fmax
+
+
 def format_freq(hz: float) -> str:
     return f"{hz / 1000:.1f} kHz" if hz >= 1000 else f"{hz:.0f} Hz"

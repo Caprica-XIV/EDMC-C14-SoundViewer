@@ -75,5 +75,12 @@ def test_wave_polygon_shape():
     assert pts[0:2] == [0.0, 0.0] and pts[4] == 100.0
 
 
+def test_freq_axis():
+    assert render.freq_axis("linear", 0, 16000) == (0, 8000, 16000)
+    lo, mid, hi = render.freq_axis("log", 0, 16000)
+    assert lo == render.LOG_FMIN and hi == 16000
+    assert mid == pytest.approx((50 * 16000) ** 0.5)   # ~894 Hz : le milieu de l'image en log
+
+
 def test_format_freq():
     assert render.format_freq(16000) == "16.0 kHz" and render.format_freq(440) == "440 Hz"

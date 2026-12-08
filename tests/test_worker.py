@@ -148,6 +148,17 @@ def test_backfill_resends_recent_history_with_new_generation(server):
     w.send("quit"); w.join(2)
 
 
+def test_log_scale_is_requested(server):
+    cap, port = server
+    w = make_worker(port, height=48, freq_scale="log")
+    w.send("start")
+    wait_for(w, "started")
+    cap.push(0.4)
+    d, _ = wait_for(w, "spectrum")
+    assert d["bins"] == 48 and d["count"] > 0
+    w.send("quit"); w.join(2)
+
+
 def test_unknown_saved_device_falls_back_to_default(server):
     cap, port = server
     w = make_worker(port, device="Casque débranché")

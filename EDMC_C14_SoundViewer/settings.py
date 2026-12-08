@@ -12,6 +12,7 @@ class Settings:
     server_path: str = ""          # vide : C14-webservice livré avec le plugin
     device: str = ""               # nom du périphérique ; vide : loopback de la sortie par défaut
     mode: str = "spectrum"         # spectrum | scroll | scope
+    freq_scale: str = "linear"     # linear (motifs fidèles) | log (graves détaillés)
     width: int = 300
     height: int = 90
     span: float = 6.0              # secondes visibles en modes défilants
@@ -37,6 +38,8 @@ class Settings:
         self.save_seconds = min(max(float(self.save_seconds), 1.0), 30.0)
         if self.mode not in ("spectrum", "scroll", "scope"):
             self.mode = "spectrum"
+        if self.freq_scale not in ("linear", "log"):
+            self.freq_scale = "linear"
         return self
 
 

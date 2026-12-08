@@ -234,7 +234,7 @@ class Worker(threading.Thread):
         s = self.settings
         if s.mode == "spectrum":
             params = {"bins": s.height, "fmin": s.fmin, "fmax": s.fmax, "db_min": s.db_min,
-                      "db_max": s.db_max, "limit": 3000}
+                      "db_max": s.db_max, "limit": 3000, "scale": s.freq_scale}
             if self._spec_since is not None:
                 params["since"] = self._spec_since
             d = self._request("GET", "/spectrum", params=params)

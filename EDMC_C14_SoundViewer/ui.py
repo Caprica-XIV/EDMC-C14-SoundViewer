@@ -126,10 +126,13 @@ class Panel:
             b = tk.Button(bar, text=label, command=lambda m=mode: self.set_mode(m), padx=4)
             b.grid(row=0, column=i, padx=(0, 3))
             self.mode_buttons[mode] = b
-        bar.columnconfigure(len(MODES), weight=1)
+        # Échelle des fréquences du spectrogramme : le texte indique l'échelle affichée.
+        self.bt_scale = tk.Button(bar, command=self.toggle_scale, padx=4, width=3)
+        self.bt_scale.grid(row=0, column=len(MODES), padx=(6, 3))
+        bar.columnconfigure(len(MODES) + 1, weight=1)
         self.bt_folder = tk.Button(bar, text="Folder", command=self.open_folder, padx=4)
         self.bt_save = tk.Button(bar, text="Save", command=self.save, padx=4, state=tk.DISABLED)
-        self.bt_save.grid(row=0, column=len(MODES) + 2, sticky="e")
+        self.bt_save.grid(row=0, column=len(MODES) + 3, sticky="e")
 
         self._build_display()
         theme_update(f)
@@ -149,6 +152,7 @@ class Panel:
         self.scope_mid = self.canvas.create_line(0, s.height // 2, s.width, s.height // 2, fill=render.WAVE_MID)
         font = ("TkDefaultFont", 7)
         self.lbl_top = self.canvas.create_text(3, 2, anchor="nw", fill=LABEL_FG, font=font)
+        self.lbl_mid = self.canvas.create_text(3, s.height // 2, anchor="w", fill=LABEL_FG, font=font)
         self.lbl_bottom = self.canvas.create_text(3, s.height - 2, anchor="sw", fill=LABEL_FG, font=font)
         self._apply_mode()
 
@@ -159,13 +163,16 @@ class Panel:
         self.canvas.itemconfigure(self.scope, state="normal" if scope else "hidden")
         self.canvas.itemconfigure(self.scope_mid, state="normal" if scope else "hidden")
         if s.mode == "spectrum":
-            self.canvas.itemconfigure(self.lbl_top, text=render.format_freq(s.fmax))
-            self.canvas.itemconfigure(self.lbl_bottom, text=render.format_freq(s.fmin))
+            lo, mid, hi = render.freq_axis(s.freq_scale, s.fmin, s.fmax)
+            self.canvas.itemconfigure(self.lbl_top, text=render.format_freq(hi))
+            self.canvas.itemconfigure(self.lbl_mid, text=render.format_freq(mid))
+            self.canvas.itemconfigure(self.lbl_bottom, text=render.format_freq(lo))
         else:
             self.canvas.itemconfigure(self.lbl_top, text=f"{s.span:g} s" if s.mode == "scroll" else f"{s.scope_ms:g} ms")
+            self.canvas.itemconfigure(self.lbl_mid, text="")
             self.canvas.itemconfigure(self.lbl_bottom, text="")
-        self.canvas.tag_raise(self.lbl_top)
-        self.canvas.tag_raise(self.lbl_bottom)
+        for item in (self.lbl_top, self.lbl_mid, self.lbl_bottom):
+            self.canvas.tag_raise(item)
         self.image.clear()
         self._pooler.reset()
         self._gain.reset()
@@ -175,6 +182,8 @@ class Panel:
         """Bouton du mode actif en relief enfoncé (après theme.update qui peut tout repeindre)."""
         for mode, b in self.mode_buttons.items():
             b.configure(relief=tk.SUNKEN if mode == self.settings.mode else tk.RAISED)
+        self.bt_scale.configure(text="Log" if self.settings.freq_scale == "log" else "Lin",
+                                state=tk.NORMAL if self.settings.mode == "spectrum" else tk.DISABLED)
         self.canvas.configure(bg=render.BG)
         self.grip.configure(bg=GRIP_BG)
 
@@ -242,6 +251,13 @@ class Panel:
         self._save_settings(self.settings)
         self._apply_mode()
         self._send_config(backfill=True)   # la nouvelle vue affiche tout de suite les dernières secondes
+
+    def toggle_scale(self) -> None:
+        """Bascule linéaire / logarithmique ; les dernières secondes sont redessinées dans la nouvelle échelle."""
+        self.settings.freq_scale = "linear" if self.settings.freq_scale == "log" else "log"
+        self._save_settings(self.settings)
+        self._apply_mode()
+        self._send_config(backfill=True)
 
     def save(self) -> None:
         self.set_status("Saving…")
@@ -355,7 +371,7 @@ class Panel:
             self._last_saved_dir = os.path.dirname(files[0]) if files else None
             self.set_status("Saved: " + ", ".join(os.path.basename(p) for p in files))
             if self._last_saved_dir:
-                self.bt_folder.grid(row=0, column=len(MODES) + 1, sticky="e", padx=(0, 3))
+                self.bt_folder.grid(row=0, column=len(MODES) + 2, sticky="e", padx=(0, 3))
         elif kind == "info":
             self.set_status(d["text"])
         elif kind == "error":

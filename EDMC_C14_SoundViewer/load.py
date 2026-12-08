@@ -33,6 +33,7 @@ except ImportError:
 
 class _This:
     plugin_dir = ""
+    legacy = False
     settings = None
     panel = None
     prefs = None
@@ -41,10 +42,16 @@ class _This:
 this = _This()
 
 
+LEGACY_FOLDER = "EDMC-C14-SoundViewer"   # dossier de la version 1.x (nom non importable)
+
+
 def plugin_start3(plugin_dir: str) -> str:
     this.plugin_dir = plugin_dir
     this.settings = settings_mod.load(config)
     logger.info("C14 SoundViewer %s chargé depuis %s", VERSION, plugin_dir)
+    this.legacy = os.path.isdir(os.path.join(os.path.dirname(plugin_dir), LEGACY_FOLDER))
+    if this.legacy:
+        logger.warning("Ancienne version présente (%s) : elle entre en conflit, la supprimer", LEGACY_FOLDER)
     return "C14 SoundViewer"
 
 
@@ -53,6 +60,8 @@ def plugin_app(parent: tk.Frame) -> tk.Frame:
                        save_settings=lambda s: settings_mod.save(config, s),
                        shutting_down=lambda: bool(config.shutting_down),
                        theme_update=theme.update)
+    if this.legacy:
+        this.panel.set_status(f"⚠ Delete the old {LEGACY_FOLDER} plugin folder")
     return this.panel.frame
 
 

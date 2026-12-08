@@ -18,10 +18,11 @@ EDMC window: spectrogram, scrolling waveform and oscilloscope. Handy to inspect 
 
 ## Installation
 
-1. Download the latest release zip for your system.
-2. Extract it into the EDMC plugins folder (*File → Settings → Plugins → Open*). You should get
+1. Download the latest release zip for your system (`-windows.zip` or `-linux.zip`).
+2. Close EDMC. **Upgrading from 1.x?** Delete the old `EDMC-C14-SoundViewer` folder first.
+3. Extract the zip into the EDMC plugins folder (*File → Settings → Plugins → Open*). You should get
    `plugins/EDMC_C14_SoundViewer/` containing `load.py` and `bin/C14-webservice(.exe)`.
-3. Restart EDMC.
+4. Start EDMC.
 
 ## Usage
 

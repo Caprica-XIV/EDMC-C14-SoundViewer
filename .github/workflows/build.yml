@@ -1,0 +1,148 @@
+# Tests + zips Windows/Linux prêts à installer à chaque push ; Release (brouillon) sur un tag.
+#
+# Le serveur est compilé depuis le dépôt public C14-SoundViewer-webservice, à la version
+# indiquée dans le fichier SERVER_REF (branche ou tag).
+name: build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SERVER_REPO: Caprica-XIV/C14-SoundViewer-webservice
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    outputs:
+      server_ref: ${{ steps.meta.outputs.server_ref }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: plugin
+
+      - name: Version du plugin et du serveur
+        id: meta
+        run: |
+          version=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' plugin/EDMC_C14_SoundViewer/load.py)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "server_ref=$(tr -d '[:space:]' < plugin/SERVER_REF)" >> "$GITHUB_OUTPUT"
+          echo "Plugin $version, serveur $(cat plugin/SERVER_REF)"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "$version" ]]; then
+            echo "::error::Le tag $GITHUB_REF_NAME ne correspond pas à VERSION=$version dans load.py"
+            exit 1
+          fi
+
+      # Dossier voisin : les tests du worker utilisent le vrai code du serveur.
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ env.SERVER_REPO }}
+          ref: ${{ steps.meta.outputs.server_ref }}
+          path: C14-SoundViewer-webservice
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Tests
+        working-directory: plugin
+        run: |
+          python -m pip install --disable-pip-version-check -r requirements-dev.txt
+          python -m pytest -q
+
+  server:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            binary: dist/C14-webservice.exe
+            artifact: server-windows
+          - os: ubuntu-22.04
+            binary: dist/C14-webservice
+            artifact: server-linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ env.SERVER_REPO }}
+          ref: ${{ needs.test.outputs.server_ref }}
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Compilation Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          .venv\Scripts\python -m pip install --disable-pip-version-check -r requirements-dev.txt
+          ./build.ps1
+
+      - name: Compilation Linux
+        if: runner.os == 'Linux'
+        run: ./build.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.binary }}
+          if-no-files-found: error
+
+  package:
+    needs: [test, server]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+
+      - name: Zips prêts à extraire dans le dossier plugins d'EDMC
+        run: |
+          set -euo pipefail
+          for os in windows linux; do
+            dest="out/$os/EDMC_C14_SoundViewer"
+            mkdir -p "$dest/bin"
+            cp EDMC_C14_SoundViewer/*.py "$dest/"
+            cp LICENSE "$dest/"
+            if [ "$os" = windows ]; then
+              cp artifacts/server-windows/C14-webservice.exe "$dest/bin/"
+            else
+              cp artifacts/server-linux/C14-webservice "$dest/bin/"
+              chmod +x "$dest/bin/C14-webservice"
+            fi
+            (cd "out/$os" && zip -qr "../../EDMC_C14_SoundViewer-${VERSION}-${os}.zip" EDMC_C14_SoundViewer)
+          done
+          ls -lh *.zip
+          unzip -l "EDMC_C14_SoundViewer-${VERSION}-linux.zip"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: EDMC_C14_SoundViewer-${{ env.VERSION }}
+          path: "*.zip"
+          if-no-files-found: error
+
+      - name: Release en brouillon (à relire puis publier sur GitHub)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Notes : section de la version dans CHANGELOG.md
+          awk -v v="## ${VERSION}" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > notes.md
+          gh release create "${GITHUB_REF_NAME}" *.zip --repo "${GITHUB_REPOSITORY}" --draft \
+            --title "C14 SoundViewer ${GITHUB_REF_NAME}" --notes-file notes.md

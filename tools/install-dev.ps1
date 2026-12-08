@@ -1,4 +1,4 @@
-# Copie le plugin (et le serveur compilé s'il existe) dans le dossier de plugins EDMC, pour tester.
+﻿# Copie le plugin (et le serveur compilé s'il existe) dans le dossier de plugins EDMC, pour tester.
 # Usage : .\tools\install-dev.ps1 [-ServerExe ..\C14-SoundViewer-webservice\dist\C14-webservice.exe]
 param([string]$ServerExe = "")
 $ErrorActionPreference = "Stop"

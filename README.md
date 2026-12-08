@@ -45,7 +45,7 @@ speakers. Pick another output or an input (microphone) in the list if needed. Sw
 ## How it works
 
 The plugin (pure Python, only uses what EDMC ships) talks over HTTP on localhost to
-[C14-webservice](https://github.com/Caprica-XIV/C14-webservice), a separate program doing the audio
+[C14-SoundViewer-webservice](https://github.com/Caprica-XIV/C14-SoundViewer-webservice), a separate program doing the audio
 capture and FFT with numpy. Keeping it separate keeps EDMC responsive and safe from audio driver crashes.
 
 ## Development
@@ -53,7 +53,7 @@ capture and FFT with numpy. Keeping it separate keeps EDMC responsive and safe f
 ```powershell
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements-dev.txt
-.venv\Scripts\python -m pytest -q          # worker tests use ../C14-webservice if present
+.venv\Scripts\python -m pytest -q          # worker tests use ../C14-SoundViewer-webservice if present
 .\tools\install-dev.ps1                    # copy plugin + built server into EDMC plugins folder
 ```
 

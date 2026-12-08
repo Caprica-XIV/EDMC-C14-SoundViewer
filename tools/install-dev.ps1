@@ -1,9 +1,14 @@
 # Copie le plugin (et le serveur compilé s'il existe) dans le dossier de plugins EDMC, pour tester.
-# Usage : .\tools\install-dev.ps1 [-ServerExe ..\C14-webservice\dist\C14-webservice.exe]
-param(
-    [string]$ServerExe = (Join-Path $PSScriptRoot "..\..\C14-webservice\dist\C14-webservice.exe")
-)
+# Usage : .\tools\install-dev.ps1 [-ServerExe ..\C14-SoundViewer-webservice\dist\C14-webservice.exe]
+param([string]$ServerExe = "")
 $ErrorActionPreference = "Stop"
+if (-not $ServerExe) {
+    # Dépôt voisin du serveur : nouveau nom, puis ancien.
+    $ServerExe = @("C14-SoundViewer-webservice", "C14-webservice") |
+        ForEach-Object { Join-Path $PSScriptRoot "..\..\$_\dist\C14-webservice.exe" } |
+        Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $ServerExe) { $ServerExe = Join-Path $PSScriptRoot "..\..\C14-SoundViewer-webservice\dist\C14-webservice.exe" }
+}
 if (Get-Process EDMarketConnector -ErrorAction SilentlyContinue) { throw "Fermer EDMC avant d'installer." }
 $src = Join-Path $PSScriptRoot "..\EDMC_C14_SoundViewer"
 $dst = Join-Path $env:LOCALAPPDATA "EDMarketConnector\plugins\EDMC_C14_SoundViewer"

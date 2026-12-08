@@ -34,30 +34,42 @@ def pool_max(rows: list[bytes]) -> list[int]:
     return [max(v) for v in zip(*rows)]
 
 
-class FramePooler:
-    """Regroupe les trames du spectrogramme par paquets de ``k`` (une colonne d'écran par paquet)."""
+class ColumnResampler:
+    """Convertit des trames en colonnes d'écran avec un rapport quelconque (non entier).
 
-    def __init__(self, k: int = 1) -> None:
-        self.k = max(1, int(k))
-        self._pending: list[bytes] = []
+    ``cols_per_frame`` < 1 : plusieurs trames par colonne (maximum bande par bande) ;
+    > 1 : une trame répétée sur plusieurs colonnes. Le reste fractionnaire est reporté,
+    ainsi ``width`` colonnes couvrent exactement la durée voulue, quelle que soit la largeur.
+    """
 
-    def reset(self, k: int | None = None) -> None:
-        if k is not None:
-            self.k = max(1, int(k))
-        self._pending = []
+    def __init__(self, cols_per_frame: float = 1.0) -> None:
+        self.cols_per_frame = max(1e-6, float(cols_per_frame))
+        self._acc = 0.0
+        self._group: list[bytes] = []
+
+    def reset(self, cols_per_frame: float | None = None) -> None:
+        if cols_per_frame is not None:
+            self.cols_per_frame = max(1e-6, float(cols_per_frame))
+        self._acc = 0.0
+        self._group = []
 
     def push(self, rows: list[bytes]) -> list[list[int]]:
-        self._pending.extend(rows)
         out = []
-        while len(self._pending) >= self.k:
-            out.append(pool_max(self._pending[:self.k]))
-            del self._pending[:self.k]
+        for row in rows:
+            self._group.append(row)
+            self._acc += self.cols_per_frame
+            n = int(self._acc)
+            if n >= 1:
+                col = pool_max(self._group)
+                out.extend([col] * n)
+                self._acc -= n
+                self._group = []
         return out
 
 
-def frames_per_column(frame_rate: float, span_seconds: float, width: int) -> int:
-    """Nombre de trames à regrouper pour que ``width`` colonnes couvrent ``span_seconds``."""
-    return max(1, round(frame_rate * span_seconds / max(1, width)))
+def columns_per_frame(frame_rate: float, span_seconds: float, width: int) -> float:
+    """Colonnes d'écran par trame pour que ``width`` colonnes couvrent exactement ``span_seconds``."""
+    return max(1, width) / max(1e-6, frame_rate * span_seconds)
 
 
 def split_frames(data: bytes, count: int, bins: int) -> list[bytes]:

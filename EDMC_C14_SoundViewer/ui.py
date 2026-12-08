@@ -86,7 +86,7 @@ class Panel:
         self._devices: dict[str, str] = {DEFAULT_DEVICE_LABEL: ""}
         self._last_saved_dir: str | None = None
         self._gain = render.AutoGain()
-        self._pooler = render.FramePooler()
+        self._pooler = render.ColumnResampler()
         self._frame_rate = 0.0
         self._gen = 0                       # génération des réglages envoyés au worker
         self._resize_job = None
@@ -295,7 +295,7 @@ class Panel:
 
     def _update_pooling(self) -> None:
         if self._frame_rate:
-            self._pooler.reset(render.frames_per_column(self._frame_rate, self.settings.span, self.settings.width))
+            self._pooler.reset(render.columns_per_frame(self._frame_rate, self.settings.span, self.settings.width))
 
     _DATA = ("spectrum", "envelope", "wave")
 

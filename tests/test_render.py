@@ -1,3 +1,5 @@
+import pytest
+
 from EDMC_C14_SoundViewer import render
 
 
@@ -12,16 +14,29 @@ def test_spectrum_column_high_freq_on_top():
     assert col == [render.SPECTRUM_PALETTE[255], render.SPECTRUM_PALETTE[128], render.SPECTRUM_PALETTE[0]]
 
 
-def test_pooler_groups_and_keeps_remainder():
-    pool = render.FramePooler(3)
-    assert pool.push([bytes([1, 9]), bytes([5, 2])]) == []
-    assert pool.push([bytes([3, 4]), bytes([7, 7])]) == [[5, 9]]
-    assert pool.push([bytes([0, 0]), bytes([1, 1])]) == [[7, 7]]
+def test_resampler_pools_when_narrow():
+    rs = render.ColumnResampler(1 / 3)
+    assert rs.push([bytes([1, 9]), bytes([5, 2])]) == []
+    assert rs.push([bytes([3, 4]), bytes([7, 7])]) == [[5, 9]]
+    assert rs.push([bytes([0, 0]), bytes([1, 1])]) == [[7, 7]]
 
 
-def test_frames_per_column():
-    assert render.frames_per_column(93.75, 6.0, 300) == 2
-    assert render.frames_per_column(93.75, 0.5, 300) == 1
+def test_resampler_repeats_when_wide():
+    rs = render.ColumnResampler(2.5)
+    out = rs.push([bytes([1]), bytes([2])])
+    assert out == [[1], [1], [2], [2], [2]]      # 2,5 colonnes par trame : 2 puis 3 (reste reporté)
+
+
+@pytest.mark.parametrize("width", [150, 318, 300, 688, 1500])
+def test_span_fills_exactly_the_width(width):
+    """Quelle que soit la largeur, 6 s de trames remplissent exactement la vue (pas de déformation)."""
+    frame_rate, span = 93.75, 6.0
+    cpf = render.columns_per_frame(frame_rate, span, width)
+    rs = render.ColumnResampler(cpf)
+    frames = [bytes([i % 256]) for i in range(int(frame_rate * span))]   # 562 trames (6 s = 562,5)
+    cols = rs.push(frames)
+    assert abs(len(cols) - len(frames) * cpf) < 1          # aucune dérive d'arrondi
+    assert abs(len(cols) - width) <= 2                     # donc ≈ la largeur exacte
 
 
 def test_split_frames():
